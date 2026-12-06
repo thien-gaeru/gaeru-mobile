@@ -82,7 +82,7 @@
         {
           "id": "2a6023ad-5c4b-4e37-9ca1-d2e0499585c6",
           "sku": "M3-G5",
-          "name": "Type C + chuyển Micro usb",
+          "name": "Type C + chuyển Micro USB",
           "priceVnd": 840000,
           "originalPriceVnd": 1200000,
           "stockQuantity": 500,
@@ -471,5 +471,5 @@
       "active": true
     }
   ],
-  "syncedAt": "2026-12-06T03:06:46.145Z"
+  "syncedAt": "2026-12-06T13:07:52.905Z"
 }
