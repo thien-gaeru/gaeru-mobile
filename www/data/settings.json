@@ -1,7 +1,7 @@
 {
   "settings": {
     "shippingCarriers": [],
-    "shippingNote": "Miễn phí vận chuyển toàn quốc",
+    "shippingNote": "Phí giao hàng được tính theo địa chỉ giao hàng và điều kiện áp dụng tại thời điểm đặt đơn.",
     "shippingRates": {
       "Toàn quốc": 0
     },
@@ -18,5 +18,5 @@
     "warrantyMonths": 12,
     "gaMeasurementId": "G-52GTYN38M5"
   },
-  "syncedAt": "2026-12-06T13:07:52.928Z"
+  "syncedAt": "2026-12-06T21:43:51.387Z"
 }
