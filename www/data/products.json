@@ -318,7 +318,7 @@
           "name": "Gimbal GAERU P01 + Chân 2m1",
           "priceVnd": 455000,
           "originalPriceVnd": 650000,
-          "stockQuantity": 1000,
+          "stockQuantity": 0,
           "active": true
         },
         {
@@ -327,7 +327,7 @@
           "name": "Gimbal P01 để bàn",
           "priceVnd": 385000,
           "originalPriceVnd": 550000,
-          "stockQuantity": 1000,
+          "stockQuantity": 0,
           "active": true
         }
       ],
@@ -471,5 +471,5 @@
       "active": true
     }
   ],
-  "syncedAt": "2026-12-07T14:57:30.887Z"
+  "syncedAt": "2026-12-08T04:54:13.443Z"
 }
