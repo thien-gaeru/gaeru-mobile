@@ -104,7 +104,7 @@ const GaeruAPI = (function () {
     /**
      * Gửi đơn đặt hàng trực tiếp từ app lên máy chủ gaeru.com
      */
-    async createOrder(orderPayload) {
+    async createOrder(orderPayload, idempotencyKey) {
       const csrf = await this.getCsrfToken();
       const headers = {
         'Content-Type': 'application/json',
@@ -113,6 +113,8 @@ const GaeruAPI = (function () {
       if (csrf) {
         headers['X-CSRF-Token'] = csrf;
       }
+
+      if (idempotencyKey) headers['X-Idempotency-Key'] = idempotencyKey;
 
       const response = await fetch(`${BASE_URL}/api/orders`, {
         method: 'POST',
@@ -124,7 +126,9 @@ const GaeruAPI = (function () {
 
       const resJson = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(resJson.error || resJson.message || `Lỗi đặt hàng (HTTP ${response.status})`);
+        throw Object.assign(new Error(resJson.error || resJson.message || `Lỗi đặt hàng (HTTP ${response.status})`), {
+          orderNotCreated: resJson.orderNotCreated === true
+        });
       }
 
       return resJson;

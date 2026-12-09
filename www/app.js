@@ -1493,6 +1493,50 @@ function updateInstantOrderTotal() {
   if (totalEl) totalEl.textContent = `${total.toLocaleString('vi-VN')} ₫`;
 }
 
+let submittingMobileOrder = false;
+
+async function createConfirmedMobileOrder(payload) {
+  if (!navigator.onLine || !window.GaeruAPI) throw new Error('Cần kết nối với GAERU để xác nhận đơn hàng.');
+  if (!payload.items.length || payload.items.some(item => !item.variantId)) {
+    throw new Error('Vui lòng chọn lại phiên bản sản phẩm trước khi đặt.');
+  }
+  if (submittingMobileOrder) return null;
+  submittingMobileOrder = true;
+  try {
+    const encoded = new TextEncoder().encode(JSON.stringify(payload));
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', encoded)),
+      value => value.toString(16).padStart(2, '0')).join('');
+    const storageKey = 'gaeru_pending_mobile_order';
+    const saved = sessionStorage.getItem(storageKey);
+    const pending = saved ? JSON.parse(saved) : null;
+    if (pending && pending.digest !== digest) {
+      throw new Error('Lượt đặt trước chưa rõ kết quả. Kiểm tra đơn đã nhận hoặc thử lại với thông tin cũ.');
+    }
+    const key = pending?.key || crypto.randomUUID();
+    sessionStorage.setItem(storageKey, JSON.stringify({ digest, key }));
+    try {
+      const result = await window.GaeruAPI.createOrder(payload, key);
+      const orderNumber = result?.order?.orderNumber || result?.orderNumber;
+      if (typeof orderNumber !== 'string' || !orderNumber.trim()) {
+        throw new Error('Máy chủ chưa xác nhận mã đơn. Vui lòng thử lại với thông tin cũ.');
+      }
+      return { orderNumber, order: result.order, finish() { sessionStorage.removeItem(storageKey); } };
+    } catch (error) {
+      if (error.orderNotCreated === true) sessionStorage.removeItem(storageKey);
+      throw error;
+    }
+  } finally {
+    submittingMobileOrder = false;
+  }
+}
+
+function mobileVariantId(item) {
+  const product = AppState.products.find(p => p.slug === item.slug);
+  const sellable = (product?.variants || []).filter(v => v.active !== false);
+  if (item.variantId && sellable.some(v => v.id === item.variantId)) return item.variantId;
+  return sellable.length === 1 ? sellable[0].id : undefined;
+}
+
 async function handleInstantCheckout(event) {
   if (event) event.preventDefault();
   if (!instantOrderState.product) return;
@@ -1549,60 +1593,47 @@ async function handleInstantCheckout(event) {
   const itemSummary = `${instantOrderState.quantity}x ${instantOrderState.product.name}${variantName}`;
   const fullAddress = `${address}${ward ? ', ' + ward : ''}, ${province}`;
 
-  let createdOrderNumber = 'GAE' + Math.floor(100000 + Math.random() * 900000);
-  let isLiveCreated = false;
-
-  // Gửi trực tiếp lên backend GAERU
+  let confirmation;
   try {
-    if (window.GaeruAPI && navigator.onLine) {
-      const cleanPhoneDigits = phone.replace(/\D/g, '') || '0912345678';
-      const validEmail = (AppState.user.email && AppState.user.email.includes('@') && !AppState.user.email.includes('khachhang.gaeru.com'))
-        ? AppState.user.email
-        : `khachhang_${cleanPhoneDigits}@gmail.com`;
-
-      const orderPayload = {
-        customer: {
-          name,
-          email: validEmail,
-          phone,
-          address: fullAddress,
-          city: province,
-          note: note ? `${note} (Đặt qua GAERU Mobile App${variantName ? ' - ' + variantName : ''})` : `Đặt qua GAERU Mobile App${variantName ? ' - ' + variantName : ''}`
-        },
-        paymentMethod: paymentMethod === 'cod' ? 'cod' : 'bank_transfer',
-        items: [
-          {
-            variantId: instantOrderState.variant?.id || instantOrderState.product.variants?.[0]?.id,
-            quantity: instantOrderState.quantity
-          }
-        ]
-      };
-
-      const result = await window.GaeruAPI.createOrder(orderPayload);
-      if (result && (result.orderNumber || result.order?.orderNumber)) {
-        createdOrderNumber = result.orderNumber || result.order.orderNumber;
-        isLiveCreated = true;
-      }
+    const cleanPhoneDigits = phone.replace(/\D/g, '');
+    const email = AppState.user.email?.includes('@') && !AppState.user.email.includes('khachhang.gaeru.com')
+      ? AppState.user.email : `khachhang_${cleanPhoneDigits}@customer.gaeru.com`;
+    confirmation = await createConfirmedMobileOrder({
+      customer: {
+        name, email, phone, address: fullAddress, city: province,
+        note: note ? `${note} (Đặt qua GAERU Mobile App${variantName ? ' - ' + variantName : ''})` : 'Đặt qua GAERU Mobile App'
+      },
+      paymentMethod: paymentMethod === 'cod' ? 'cod' : 'bank_transfer',
+      items: [{ variantId: instantOrderState.variant?.id ||
+        mobileVariantId({ slug: instantOrderState.product.slug }), quantity: instantOrderState.quantity }]
+    });
+    if (!confirmation) return;
+  } catch (err) {
+    showToast(err.message || 'Máy chủ chưa xác nhận đơn hàng.', 'error');
+    return;
+  } finally {
+    if (btnSubmit) {
+      btnSubmit.disabled = false;
+      btnSubmit.textContent = 'Xác nhận đặt hàng ngay';
     }
-  } catch (apiErr) {
-    console.warn('[ORDER] Gửi API máy chủ chưa thành công, lưu đơn offline:', apiErr.message);
   }
-
+  const createdOrderNumber = confirmation.orderNumber;
   const orderRecord = {
     code: createdOrderNumber,
     date: new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }),
-    totalVnd: totalVnd,
+    totalVnd: confirmation.order?.totalVnd ?? totalVnd,
     itemSummary: itemSummary,
     paymentMethod: paymentMethod,
     recipient: `${name} (${phone})`,
     address: fullAddress,
     note: note,
-    statusClass: isLiveCreated ? 'confirmed' : 'pending',
-    statusText: isLiveCreated ? 'Đã tiếp nhận (Realtime)' : 'Chờ xác nhận'
+    statusClass: 'confirmed',
+    statusText: 'Đã tiếp nhận'
   };
 
   AppState.orders.unshift(orderRecord);
   SafeStorage.setItem('gaeru_order_history', JSON.stringify(AppState.orders));
+  confirmation.finish();
 
   // Tự động lưu hồ sơ nếu chưa có
   if (!AppState.user.phone) {
@@ -1682,26 +1713,15 @@ async function handleCheckout(event) {
       city: province,
       address: `${address}, ${province}`
     },
-    paymentMethod,
-    items: AppState.cart.map(item => ({
-      slug: item.slug,
-      name: item.name,
-      quantity: item.quantity,
-      priceVnd: item.priceVnd
-    }))
+    paymentMethod: paymentMethod === 'cod' ? 'cod' : 'bank_transfer',
+    items: AppState.cart.map(item => ({ variantId: mobileVariantId(item), quantity: item.quantity }))
   };
 
   try {
-    if (window.GaeruAPI && navigator.onLine) {
-      try {
-        await window.GaeruAPI.createOrder(orderPayload);
-      } catch (apiErr) {
-        console.warn('Gửi API chưa thành công, lưu đơn offline:', apiErr);
-      }
-    }
-
-    const orderCode = 'GAE' + Math.floor(100000 + Math.random() * 900000);
-    const orderTotal = AppState.cart.reduce((sum, item) => sum + (item.priceVnd * item.quantity), 0);
+    const confirmation = await createConfirmedMobileOrder(orderPayload);
+    if (!confirmation) return;
+    const orderCode = confirmation.orderNumber;
+    const orderTotal = confirmation.order?.totalVnd ?? AppState.cart.reduce((sum, item) => sum + (item.priceVnd * item.quantity), 0);
     const itemSummary = AppState.cart.map(i => `${i.quantity}x ${i.name}`).join(', ');
 
     // Lưu đơn hàng vào Lịch sử đơn hàng của Tab Tài khoản
@@ -1719,6 +1739,7 @@ async function handleCheckout(event) {
 
     AppState.orders.unshift(newOrder);
     SafeStorage.setItem('gaeru_order_history', JSON.stringify(AppState.orders));
+    confirmation.finish();
 
     // Tự động lưu hồ sơ nếu chưa có
     if (!AppState.user.phone) {
@@ -1737,8 +1758,10 @@ async function handleCheckout(event) {
   } catch (err) {
     showToast('Lỗi đặt hàng: ' + (err.message || 'Không thể tạo đơn'), 'error');
   } finally {
-    btnSubmit.disabled = false;
-    btnSubmit.textContent = 'Xác nhận Đặt hàng ngay';
+    if (btnSubmit) {
+      btnSubmit.disabled = false;
+      btnSubmit.textContent = 'Xác nhận Đặt hàng ngay';
+    }
   }
 }
 
