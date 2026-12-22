@@ -6,7 +6,8 @@
       "Toàn quốc": 0
     },
     "paymentMethods": [
-      "cod"
+      "cod",
+      "momo"
     ],
     "cod": {
       "maxAmountVnd": 50000000,
@@ -16,7 +17,13 @@
     "hotline": "082 919 1080",
     "email": "business@gaeru.com",
     "warrantyMonths": 12,
+    "momo": {
+      "requestType": "captureWallet",
+      "minAmountVnd": 1000,
+      "maxAmountVnd": 50000000,
+      "cardMinAmountVnd": 10000
+    },
     "gaMeasurementId": "G-52GTYN38M5"
   },
-  "syncedAt": "2026-12-22T06:18:20.244Z"
+  "syncedAt": "2026-12-22T15:42:59.118Z"
 }
